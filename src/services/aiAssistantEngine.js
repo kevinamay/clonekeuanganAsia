@@ -163,7 +163,7 @@ export function generateLocalAnswer(query, { currentUserName, financialSummary }
     return matched.respond({ q, query, currentUserName, financialSummary });
   }
 
-  return `Saya memahami Anda menanyakan perihal *"${query}"*.\n\n**Ringkasan Data Saat Ini:**\n- 💰 **Kas & Bank:** ${formatRupiah(financialSummary.totalCash)}\n- 📈 **Penjualan Lunas:** ${formatRupiah(financialSummary.totalIncomePaid)}\n- ⏳ **Piutang Berjalan:** ${formatRupiah(financialSummary.totalPiutang)}\n- 📋 **Utang Supplier:** ${formatRupiah(financialSummary.totalUtang)}\n\n💡 *Untuk diskusi bebas di luar data di atas, hubungkan Google Gemini API Key lewat tombol di pojok kanan atas.*`;
+  return `Maaf ${currentUserName}, saya belum menemukan topik spesifik untuk *"${query}"* di mode lokal. Anda bisa menanyakan langsung soal saldo kas, piutang, utang supplier, omset, atau pengeluaran — atau hubungkan Google Gemini API Key di pojok kanan atas untuk percakapan bebas.`;
 }
 
 export function buildGeminiContents(messages, userPrompt) {

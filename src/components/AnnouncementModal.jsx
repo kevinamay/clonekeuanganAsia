@@ -4,19 +4,7 @@ import { AlertTriangle, Info, CheckCircle2, Megaphone, X, ChevronRight } from 'l
 import { rtdb } from '../lib/firebase';
 import { ref, onValue } from 'firebase/database';
 
-const DEFAULT_POPUPS = [
-  {
-    id: 'popup-dev-note',
-    title: 'Data yang masuk belum 100%',
-    message: 'Tolong buat task/note jika ada data yang hilang.\n- dev',
-    iconTone: 'warning',
-    badgeText: 'Perhatian',
-    targetPage: '/',
-    buttonText: 'Saya Mengerti',
-    active: true,
-    order: 1
-  }
-];
+const DEFAULT_POPUPS = [];
 
 const TONES = {
   warning: {
@@ -65,14 +53,19 @@ export default function AnnouncementModal() {
   const [activePopups, setActivePopups] = useState([]);
   const [currentIndex, setCurrentIndex] = useState(null);
 
-  // Sync with Firebase RTDB custom_popups if configured
   useEffect(() => {
+    if (!rtdb) {
+      setPopups(DEFAULT_POPUPS);
+      return;
+    }
     try {
       const popupsRef = ref(rtdb, 'finance_data/custom_popups');
       const unsub = onValue(popupsRef, (snap) => {
         const val = snap.val();
-        if (val && typeof val === 'object') {
-          const list = Array.isArray(val) ? val : Object.values(val);
+        if (val && typeof val === 'object' && !val.__empty__) {
+          const list = (Array.isArray(val) ? val : Object.values(val)).filter(
+            (item) => item && typeof item === 'object'
+          );
           if (list.length > 0) {
             setPopups(list);
             return;
