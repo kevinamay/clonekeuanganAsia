@@ -55,13 +55,17 @@ export function AuthProvider({ children }) {
   const [rtdbStatus, setRtdbStatus] = useState('connected');
   const [authorizedUsersMap, setAuthorizedUsersMap] = useState({});
 
-  // Realtime Database listener for authorized_users
   useEffect(() => {
+    if (!rtdb) {
+      setRtdbStatus('disconnected');
+      return;
+    }
     try {
       const usersRef = ref(rtdb, 'authorized_users');
       const unsub = onValue(
         usersRef,
         (snap) => {
+          setRtdbStatus('connected');
           if (snap.exists()) {
             setAuthorizedUsersMap(snap.val() || {});
           } else {
@@ -70,6 +74,7 @@ export function AuthProvider({ children }) {
         },
         (err) => {
           console.warn('[RTDB authorized_users error]:', err);
+          setRtdbStatus('error');
         }
       );
       return () => unsub();
@@ -103,12 +108,13 @@ export function AuthProvider({ children }) {
       addedBy: user?.email || OWNER_EMAIL
     };
     try {
-      await set(ref(rtdb, `authorized_users/${key}`), newUser);
+      if (rtdb) {
+        await set(ref(rtdb, `authorized_users/${key}`), newUser);
+      }
       setAuthorizedUsersMap((prev) => ({ ...prev, [key]: newUser }));
       return { ok: true };
     } catch (err) {
-      setAuthorizedUsersMap((prev) => ({ ...prev, [key]: newUser }));
-      return { ok: true };
+      return { ok: false, error: err?.message || 'Gagal menambahkan pengguna ke database.' };
     }
   };
 
@@ -119,18 +125,16 @@ export function AuthProvider({ children }) {
     }
     const key = cleanEmail.replace(/[.#$\[\]\/]/g, ',');
     try {
-      await update(ref(rtdb, `authorized_users/${key}`), updates);
+      if (rtdb) {
+        await update(ref(rtdb, `authorized_users/${key}`), updates);
+      }
       setAuthorizedUsersMap((prev) => {
-        const existing = prev[key] || DEFAULT_USER;
+        const existing = prev[key] || { email: cleanEmail };
         return { ...prev, [key]: { ...existing, ...updates } };
       });
       return { ok: true };
     } catch (err) {
-      setAuthorizedUsersMap((prev) => {
-        const existing = prev[key] || DEFAULT_USER;
-        return { ...prev, [key]: { ...existing, ...updates } };
-      });
-      return { ok: true };
+      return { ok: false, error: err?.message || 'Gagal memperbarui pengguna di database.' };
     }
   };
 
@@ -141,7 +145,9 @@ export function AuthProvider({ children }) {
     }
     const key = cleanEmail.replace(/[.#$\[\]\/]/g, ',');
     try {
-      await remove(ref(rtdb, `authorized_users/${key}`));
+      if (rtdb) {
+        await remove(ref(rtdb, `authorized_users/${key}`));
+      }
       setAuthorizedUsersMap((prev) => {
         const next = { ...prev };
         delete next[key];
@@ -149,16 +155,147 @@ export function AuthProvider({ children }) {
       });
       return { ok: true };
     } catch (err) {
-      setAuthorizedUsersMap((prev) => {
-        const next = { ...prev };
-        delete next[key];
-        return next;
-      });
-      return { ok: true };
+      return { ok: false, error: err?.message || 'Gagal menghapus pengguna dari database.' };
     }
   };
 
-  // Listen to Firebase auth state if available
+  const persistSession = (authUser, rememberMe) => {
+    setUser(authUser);
+    if (rememberMe) {
+      localStorage.setItem('ap_current_user', JSON.stringify(authUser));
+      sessionStorage.removeItem('ap_current_user');
+    } else {
+      sessionStorage.setItem('ap_current_user', JSON.stringify(authUser));
+      localStorage.removeItem('ap_current_user');
+    }
+  };
+
+  const resolveAuthorizedUser = async (fbUser) => {
+    const cleanEmail = (fbUser?.email || '').trim().toLowerCase();
+    const sanitizedKey = cleanEmail.replace(/[.#$\[\]\/]/g, ',');
+    const fallbackName = fbUser?.displayName || cleanEmail.split('@')[0] || 'Pengguna';
+
+    if (!rtdb) {
+      if (cleanEmail === OWNER_EMAIL) {
+        return {
+          ok: true,
+          user: {
+            ...DEFAULT_USER,
+            uid: fbUser.uid,
+            email: fbUser.email,
+            displayName: fbUser.displayName || DEFAULT_USER.displayName,
+            name: fbUser.displayName || DEFAULT_USER.name,
+            photoURL: fbUser.photoURL || null,
+            role: 'Owner',
+            active: true
+          }
+        };
+      }
+      await signOut(auth).catch(() => {});
+      setUser(null);
+      return {
+        ok: false,
+        error: 'Koneksi database otorisasi tidak tersedia. Gagal memverifikasi hak akses akun.'
+      };
+    }
+
+    try {
+      const userSnap = await get(ref(rtdb, `authorized_users/${sanitizedKey}`));
+      let record = userSnap.exists() ? userSnap.val() : null;
+
+      if (!record) {
+        if (cleanEmail === OWNER_EMAIL) {
+          record = {
+            ...DEFAULT_USER,
+            uid: fbUser.uid,
+            email: cleanEmail,
+            name: fbUser.displayName || DEFAULT_USER.name,
+            photoURL: fbUser.photoURL || null,
+            role: 'Owner',
+            active: true
+          };
+        } else {
+          const allUsersSnap = await get(ref(rtdb, 'authorized_users'));
+          const allUsersVal = allUsersSnap.exists() ? allUsersSnap.val() : null;
+          const hasAnyUser =
+            allUsersVal &&
+            typeof allUsersVal === 'object' &&
+            Object.values(allUsersVal).some(
+              (u) => u && typeof u === 'object' && typeof u.email === 'string' && u.email.trim().length > 0
+            );
+
+          if (!hasAnyUser) {
+            record = {
+              email: cleanEmail,
+              name: fallbackName,
+              role: 'Owner',
+              active: true,
+              photoURL: fbUser.photoURL || null,
+              uid: fbUser.uid,
+              addedAt: new Date().toISOString()
+            };
+            await set(ref(rtdb, `authorized_users/${sanitizedKey}`), record).catch(() => {});
+          } else {
+            await signOut(auth).catch(() => {});
+            setUser(null);
+            return {
+              ok: false,
+              error: `Akses ditolak: Akun ${fbUser.email} belum terdaftar di daftar otorisasi. Hubungi Owner atau Administrator untuk menambahkan akun Anda.`
+            };
+          }
+        }
+      }
+
+      if (record.active === false) {
+        await signOut(auth).catch(() => {});
+        setUser(null);
+        return {
+          ok: false,
+          error: `Akses dinonaktifkan: Akun ${fbUser.email} sedang dinonaktifkan oleh administrator.`
+        };
+      }
+
+      const resolvedName = record.name || fallbackName;
+      const resolvedRole = record.role || 'Accounting Staff';
+
+      const authUser = {
+        ...record,
+        uid: fbUser.uid,
+        email: fbUser.email,
+        displayName: resolvedName,
+        name: resolvedName,
+        photoURL: fbUser.photoURL || record.photoURL || null,
+        role: resolvedRole,
+        active: true
+      };
+
+      return { ok: true, user: authUser };
+    } catch (dbErr) {
+      console.warn('[RBAC verification error]:', dbErr);
+      if (cleanEmail === OWNER_EMAIL) {
+        return {
+          ok: true,
+          user: {
+            ...DEFAULT_USER,
+            uid: fbUser.uid,
+            email: fbUser.email,
+            displayName: fbUser.displayName || DEFAULT_USER.displayName,
+            name: fbUser.displayName || DEFAULT_USER.name,
+            photoURL: fbUser.photoURL || null,
+            role: 'Owner',
+            active: true
+          }
+        };
+      }
+      await signOut(auth).catch(() => {});
+      setUser(null);
+      return {
+        ok: false,
+        error: 'Gagal memverifikasi peran dan otorisasi akun dari database. Silakan coba lagi.'
+      };
+    }
+  };
+
   useEffect(() => {
     try {
       const unsub = onAuthStateChanged(auth, async (fbUser) => {
@@ -170,8 +307,10 @@ export function AuthProvider({ children }) {
               uid: fbUser.uid,
               email: fbUser.email,
               displayName: fbUser.displayName || DEFAULT_USER.displayName,
+              name: fbUser.displayName || DEFAULT_USER.name,
               photoURL: fbUser.photoURL,
-              role: 'Owner'
+              role: 'Owner',
+              active: true
             };
             setUser(ownerObj);
             localStorage.setItem('ap_current_user', JSON.stringify(ownerObj));
@@ -190,78 +329,16 @@ export function AuthProvider({ children }) {
     setLoginSuccess(null);
 
     try {
-      // Triggers Google's official popup with prompt: "select_account"
       const result = await signInWithPopup(auth, googleProvider);
-      const email = (result.user.email || '').trim().toLowerCase();
+      const authResult = await resolveAuthorizedUser(result.user);
 
-      // Check RTDB for authorized users or auto-grant Owner to the project user
-      try {
-        const sanitizedKey = email.replace(/[.#$\[\]\/]/g, ',');
-        const snap = await get(ref(rtdb, `authorized_users/${sanitizedKey}`));
-        let record = snap.val();
-
-        let userRole = 'Owner';
-        let userName = result.user.displayName || email.split('@')[0];
-
-        if (record) {
-          if (record.active === false) {
-            await signOut(auth).catch(() => {});
-            setUser(null);
-            const err = `Akses dinonaktifkan: Akun ${result.user.email} sedang dinonaktifkan oleh administrator.`;
-            setLoginError(err);
-            return { ok: false, error: err };
-          }
-          userRole = record.role || 'Owner';
-          userName = record.name || userName;
-        } else {
-          // Auto-register any signed in Google user as Owner in their private Firebase
-          const newRecord = {
-            email,
-            name: userName,
-            role: 'Owner',
-            active: true,
-            photoURL: result.user.photoURL,
-            uid: result.user.uid
-          };
-          set(ref(rtdb, `authorized_users/${sanitizedKey}`), newRecord).catch(() => {});
-          record = newRecord;
-        }
-
-        const authUser = {
-          ...DEFAULT_USER,
-          uid: result.user.uid,
-          email: result.user.email,
-          displayName: userName,
-          name: userName,
-          photoURL: result.user.photoURL,
-          role: userRole,
-          ...record
-        };
-        setUser(authUser);
-        if (rememberMe) {
-          localStorage.setItem('ap_current_user', JSON.stringify(authUser));
-        } else {
-          sessionStorage.setItem('ap_current_user', JSON.stringify(authUser));
-        }
-        return { ok: true };
-      } catch (dbErr) {
-        // If RTDB read has permission issue, allow verified login as Owner
-        const fallbackUser = {
-          ...DEFAULT_USER,
-          uid: result.user.uid,
-          email: result.user.email,
-          displayName: result.user.displayName || email.split('@')[0],
-          photoURL: result.user.photoURL,
-          role: 'Owner'
-        };
-        setUser(fallbackUser);
-        if (rememberMe) {
-          localStorage.setItem('ap_current_user', JSON.stringify(fallbackUser));
-        } else {
-          sessionStorage.setItem('ap_current_user', JSON.stringify(fallbackUser));
-        }
-        return { ok: true };
+      if (!authResult.ok) {
+        setLoginError(authResult.error);
+        return { ok: false, error: authResult.error };
       }
+
+      persistSession(authResult.user, rememberMe);
+      return { ok: true };
     } catch (err) {
       const code = err?.code || '';
       let msg = 'Gagal masuk dengan Google.';
@@ -287,7 +364,7 @@ export function AuthProvider({ children }) {
     setLoading(true);
     setLoginError(null);
     setLoginSuccess(null);
-    
+
     const cleanEmail = (email || '').trim().toLowerCase();
 
     if (!cleanEmail) {
@@ -296,52 +373,17 @@ export function AuthProvider({ children }) {
       return { ok: false, error: 'Silakan masukkan alamat email.' };
     }
 
-    // Legitimate Firebase Email & Password Authentication
     try {
       const res = await signInWithEmailAndPassword(auth, cleanEmail, password);
-      const sanitizedKey = cleanEmail.replace(/[.#$\[\]\/]/g, ',');
-      
-      let userRole = 'Finance Manager';
-      let userName = res.user.displayName || cleanEmail.split('@')[0];
-      let userRecord = {};
+      const authResult = await resolveAuthorizedUser(res.user);
 
-      try {
-        const snap = await get(ref(rtdb, `authorized_users/${sanitizedKey}`));
-        if (snap.exists()) {
-          userRecord = snap.val() || {};
-          if (userRecord.active === false) {
-            await signOut(auth).catch(() => {});
-            setUser(null);
-            const err = `Akses dinonaktifkan: Akun ${res.user.email} dinonaktifkan oleh administrator.`;
-            setLoginError(err);
-            setLoading(false);
-            return { ok: false, error: err };
-          }
-          userRole = userRecord.role || userRole;
-          userName = userRecord.name || userName;
-        } else if (cleanEmail === OWNER_EMAIL || cleanEmail.includes('owner') || cleanEmail.includes('admin')) {
-          userRole = 'Owner';
-        }
-      } catch (dbErr) {
-        if (cleanEmail === OWNER_EMAIL) userRole = 'Owner';
+      if (!authResult.ok) {
+        setLoginError(authResult.error);
+        setLoading(false);
+        return { ok: false, error: authResult.error };
       }
 
-      const loggedUser = {
-        ...DEFAULT_USER,
-        uid: res.user.uid,
-        email: res.user.email,
-        displayName: userName,
-        name: userName,
-        role: userRole,
-        ...userRecord
-      };
-
-      setUser(loggedUser);
-      if (rememberMe) {
-        localStorage.setItem('ap_current_user', JSON.stringify(loggedUser));
-      } else {
-        sessionStorage.setItem('ap_current_user', JSON.stringify(loggedUser));
-      }
+      persistSession(authResult.user, rememberMe);
       setLoading(false);
       return { ok: true };
     } catch (fbErr) {
@@ -396,6 +438,7 @@ export function AuthProvider({ children }) {
     setUser(null);
     localStorage.removeItem('ap_current_user');
     sessionStorage.removeItem('ap_current_user');
+    sessionStorage.removeItem('ap_ai_chat_history');
   };
 
   const switchRole = (newRole) => {
