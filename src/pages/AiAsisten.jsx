@@ -23,6 +23,18 @@ import {
   Info
 } from 'lucide-react';
 
+const GEMINI_MODELS = [
+  { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite' },
+  { id: 'gemini-3.5-flash', label: 'Gemini 3.5 Flash' },
+  { id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash' },
+  { id: 'gemini-2.0-flash', label: 'Gemini 2.0 Flash' }
+];
+
+const hasWholeWord = (text, phrase) => {
+  const escaped = phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`(^|[\\s.,!?;:()/"'])${escaped}($|[\\s.,!?;:()/"'])`, 'i').test(text);
+};
+
 export default function AiAsisten() {
   const {
     bankAccounts = [],
@@ -44,6 +56,12 @@ export default function AiAsisten() {
   const [apiKey, setApiKey] = useState(() => {
     return localStorage.getItem('asia_plastic_gemini_key') || import.meta.env.VITE_GEMINI_API_KEY || '';
   });
+  const [activeModelId, setActiveModelId] = useState(() => {
+    return localStorage.getItem('asia_plastic_gemini_model') || GEMINI_MODELS[0].id;
+  });
+  const activeModelLabel = useMemo(() => {
+    return GEMINI_MODELS.find((m) => m.id === activeModelId)?.label || GEMINI_MODELS[0].label;
+  }, [activeModelId]);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [tempApiKey, setTempApiKey] = useState(apiKey);
   const [isTestingKey, setIsTestingKey] = useState(false);
@@ -135,28 +153,13 @@ export default function AiAsisten() {
     };
   }, [bankAccounts, salesDocs, purchaseDocs, expenses, products, vendors, personalNotes]);
 
-  // Comprehensive Smart Conversational Financial Engine (Natural Language Understanding)
   const generateLocalAnswer = (query) => {
     const q = (query || '').toLowerCase().trim();
 
-    // 1. Sapaan & Salam Santai (Greetings)
-    const greetingWords = ['halo', 'hai', 'hi', 'hey', 'helo', 'hello', 'pagi', 'siang', 'sore', 'malam', 'assalamu', 'tes', 'test', 'ping', 'apa kabar'];
-    if (greetingWords.some(w => q === w || q.startsWith(w + ' ') || q.endsWith(' ' + w) || q.includes(' ' + w + ' '))) {
-      return `Halo ${currentUserName}! 👋\n\nSenang menyapa Anda. Saya AI Asisten Finansial Asia Plastik. Ada yang bisa saya bantu atau analisis untuk operasional hari ini?\n\nAnda bisa menanyakan hal-hal seperti:\n- 💰 **Kas & Bank**: mengecek saldo rekening dan likuiditas\n- 📈 **Penjualan**: memantau omset dan piutang pelanggan\n- 🏢 **Utang & Vendor**: mengecek tagihan pembelian bahan baku\n- 📊 **Arus Kas**: memonitor laba bersih dan pengeluaran\n- ❓ **Panduan Fitur**: cara membuat faktur, input kas, atau rekonsiliasi\n\nSilakan tanyakan apa saja atau pilih tombol cepat di bawah!`;
-    }
-
-    // 2. Ucapan Terima Kasih & Konfirmasi
-    const thanksWords = ['makasih', 'terima kasih', 'thanks', 'thx', 'oke', 'ok', 'sip', 'siap', 'mantap', 'bagus', 'keren', 'baiklah'];
-    if (thanksWords.some(w => q.includes(w))) {
-      return `Sama-sama! Senang bisa membantu Anda. 😊\n\nJika ada transaksi baru yang ingin dianalisis atau butuh perhitungan keuangan lainnya, langsung tanyakan kembali kapan saja ya!`;
-    }
-
-    // 3. Identitas & Kapabilitas AI
     if (q.includes('siapa kamu') || q.includes('kamu siapa') || q.includes('bisa apa') || q.includes('fitur apa') || q.includes('fungsi kamu') || q.includes('bisa bantu apa') || q.includes('tentang kamu')) {
       return `Saya adalah **CFO Virtual & AI Asisten Finansial** untuk PT Asia Plastik Indonesia. 🤖💼\n\n**Kemampuan Utama Saya:**\n1. **Analisis Data Real-Time**: Terhubung langsung ke database Firebase Anda (Kas, Penjualan, Pembelian, Biaya).\n2. **Monitoring Piutang & Utang**: Menampilkan rincian invoice dan tagihan supplier yang belum lunas.\n3. **Kalkulasi Cash Flow**: Menghitung net cash flow, surplus/defisit, dan rasio likuiditas.\n4. **Konsultasi SOP & Akuntansi**: Membimbing alur pembukuan pabrik dan cara penggunaan aplikasi.\n5. **Dukungan Generative AI**: Dapat dihubungkan ke Google Gemini API untuk konsultasi strategi bisnis bebas tanpa batas.`;
     }
 
-    // 4. Panduan & Tutorial Aplikasi (SOP)
     if (q.includes('cara') || q.includes('bagaimana') || q.includes('gimana') || q.includes('tutorial') || q.includes('panduan')) {
       if (q.includes('faktur') || q.includes('invoice') || q.includes('jual') || q.includes('penjualan')) {
         return `**Panduan Membuat Faktur Penjualan:**\n1. Buka menu **Invoices & Penjualan** di sidebar kiri.\n2. Klik tombol **+ Buat Faktur Penjualan** di pojok kanan atas.\n3. Pilih nama pelanggan, masukkan item produk (misal Biji Plastik HDPE/PP), kuantiti, harga satuan, dan tenor pembayaran.\n4. Klik **Simpan & Terbitkan Faktur**.\n\n*Setelah disimpan, piutang dan omset akan langsung terupdate di dashboard dan terbaca oleh saya.*`;
@@ -164,7 +167,7 @@ export default function AiAsisten() {
       if (q.includes('rekening') || q.includes('bank') || q.includes('kas') || q.includes('saldo')) {
         return `**Panduan Menambah Rekening Kas & Bank:**\n1. Buka menu **Kas & Bank** di sidebar kiri.\n2. Klik tombol **+ Tambah Rekening**.\n3. Masukkan nama bank (BCA, Mandiri, dll.), nomor rekening, dan saldo awal.\n4. Klik **Simpan Rekening**.\n\n*Saldo otomatis akan menjadi modal kas operasional awal perusahaan.*`;
       }
-      if (q.includes('po') || q.includes('beli') || q.includes('pembelian') || q.includes('supplier')) {
+      if (hasWholeWord(q, 'po') || q.includes('beli') || q.includes('pembelian') || q.includes('supplier')) {
         return `**Panduan Input Pembelian (PO Bahan Baku):**\n1. Buka menu **Pembelian & Tagihan** di sidebar kiri.\n2. Klik tombol **+ Buat Purchase Order (PO)**.\n3. Pilih vendor pemasok bahan baku, masukkan kuantiti resin, harga satuan, dan tanggal jatuh tempo.\n4. Klik **Terbitkan PO**.\n\n*Tagihan akan tercatat di daftar utang usaha hingga Anda menandainya lunas.*`;
       }
       if (q.includes('rekonsiliasi') || q.includes('cocok')) {
@@ -176,8 +179,7 @@ export default function AiAsisten() {
       return `**Pusat Bantuan & Panduan Cepat:**\n- Untuk panduan lengkap standar pembukuan pabrik, Anda juga bisa membaca menu **Dokumentasi & Panduan** di sidebar.\n- Atau tanyakan hal spesifik seperti: *"Bagaimana cara input faktur penjualan?"* atau *"Bagaimana cara tambah rekening bank?"*.`;
     }
 
-    // 5. Saldo / Kas & Bank
-    if (q.includes('saldo') || q.includes('kas') || q.includes('rekening') || q.includes('bank') || q.includes('uang')) {
+    if (q.includes('saldo') || hasWholeWord(q, 'kas') || q.includes('rekening') || q.includes('bank') || q.includes('uang')) {
       if (financialSummary.bankAccounts.length === 0) {
         return `Saat ini **belum ada rekening bank atau saldo kas yang tercatat (Saldo: Rp 0)** karena database baru saja di-reset untuk simulasi.\n\n👉 **Langkah Awal:** Silakan buka menu **Kas & Bank** lalu klik **+ Tambah Rekening** untuk memasukkan rekening operasional (misal BCA Operasional atau Kas Besar) beserta saldo awalnya. Begitu rekening dibuat, saldonya akan langsung terpantau di sini!`;
       }
@@ -187,7 +189,6 @@ export default function AiAsisten() {
       return `**Ringkasan Saldo Kas & Bank Asia Plastik:**\n\nTotal Likuiditas: **${formatRupiah(financialSummary.totalCash)}**\n\nRincian Rekening:\n${list}\n\n*Status: Dana siap dialokasikan untuk operasional pabrik dan pembayaran supplier.*`;
     }
 
-    // 6. Piutang / Invoice Belum Lunas / Customer
     if (q.includes('piutang') || q.includes('belum lunas') || q.includes('tagihan pelanggan') || q.includes('invoice') || q.includes('penagihan')) {
       if (financialSummary.unpaidInvoices.length === 0) {
         return `Kabar baik! Saat ini **tidak ada piutang penjualan yang tertunggak (Total Piutang: Rp 0)**.\n\n👉 Jika Anda ingin mensimulasikan penagihan, buat faktur baru di menu **Invoices & Penjualan** dengan status belum lunas (tempo). Faktur tersebut akan langsung muncul di daftar pantauan piutang saya.`;
@@ -199,7 +200,6 @@ export default function AiAsisten() {
       return `**Laporan Piutang Usaha (Trade Receivables):**\n\nTotal Piutang Aktif: **${formatRupiah(financialSummary.totalPiutang)}** (${financialSummary.unpaidInvoices.length} Faktur Berjalan)\n\nDaftar Pelanggan Belum Lunas:\n${list}\n\n💡 *Saran AI: Lakukan follow-up berkala sebelum tanggal jatuh tempo agar arus kas tunai tetap lancar.*`;
     }
 
-    // 7. Omset / Penjualan / Revenue
     if (q.includes('omset') || q.includes('penjualan') || q.includes('pendapatan') || q.includes('income')) {
       const totalOmset = financialSummary.totalIncomePaid + financialSummary.totalPiutang;
       if (totalOmset === 0) {
@@ -208,8 +208,7 @@ export default function AiAsisten() {
       return `**Laporan Kinerja Penjualan (Revenue):**\n\n- **Total Omset Bruto:** ${formatRupiah(totalOmset)}\n- **Kas Diterima (Sudah Lunas):** ${formatRupiah(financialSummary.totalIncomePaid)}\n- **Piutang Berjalan:** ${formatRupiah(financialSummary.totalPiutang)}\n\nRealisasi penerimaan kas penjualan berada pada rasio **${Math.round((financialSummary.totalIncomePaid / totalOmset) * 100)}%**.`;
     }
 
-    // 8. Utang / Tagihan Supplier / Vendor
-    if (q.includes('utang') || q.includes('hutang') || q.includes('supplier') || q.includes('vendor') || q.includes('po') || q.includes('tagihan masuk')) {
+    if (q.includes('utang') || q.includes('hutang') || q.includes('supplier') || q.includes('vendor') || hasWholeWord(q, 'po') || q.includes('tagihan masuk')) {
       if (financialSummary.unpaidBills.length === 0) {
         return `Saat ini **tidak ada kewajiban atau utang supplier yang tertunggak (Total Utang Usaha: Rp 0)**.\n\n👉 Anda bisa mencatat pembelian bahan baku resin di menu **Pembelian & Tagihan**. Tagihan yang belum dibayar akan langsung saya ingatkan tanggal jatuh temponya di sini.`;
       }
@@ -220,7 +219,6 @@ export default function AiAsisten() {
       return `**Daftar Utang Usaha ke Pemasok/Vendor:**\n\nTotal Utang Belum Lunas: **${formatRupiah(financialSummary.totalUtang)}** (${financialSummary.unpaidBills.length} Tagihan Pending)\n\nRincian Tagihan:\n${list}\n\n💡 *Pastikan alokasi saldo kas mencukupi sebelum tanggal jatuh tempo supplier bahan baku.*`;
     }
 
-    // 9. Biaya & Pengeluaran / Expenses
     if (q.includes('biaya') || q.includes('pengeluaran') || q.includes('beban') || q.includes('expenses')) {
       if (financialSummary.totalExpenses === 0) {
         return `Saat ini **belum ada pengeluaran atau beban operasional yang dicatat (Rp 0)**.\n\n👉 Anda dapat mencatat pengeluaran operasional di menu **Budgeting & Biaya** atau mencatat PO di menu **Pembelian & Tagihan**.`;
@@ -228,7 +226,6 @@ export default function AiAsisten() {
       return `**Ringkasan Pengeluaran & Beban Operasional:**\n\n- **Total Pengeluaran Real:** ${formatRupiah(financialSummary.totalExpenses)}\n- Beban operasional mencakup belanja bahan baku, logistik pengiriman pabrik, utilitas listrik, serta upah tenaga kerja.\n\n💡 *Saran AI: Pantau batas plafon anggaran di menu Budgeting & Biaya agar tidak melebihi anggaran yang telah ditetapkan.*`;
     }
 
-    // 10. Laba Bersih / Arus Kas / Net Flow / Kesehatan Finansial
     if (q.includes('laba') || q.includes('profit') || q.includes('arus kas') || q.includes('net flow') || q.includes('kesehatan') || q.includes('keuangan')) {
       if (financialSummary.totalIncomePaid === 0 && financialSummary.totalExpenses === 0) {
         return `Saat ini **posisi arus kas masih nol (Rp 0)** karena belum ada pencatatan transaksi masuk atau keluar.\n\n👉 Begitu Anda mulai mencatat faktur penjualan yang lunas dan pengeluaran operasional, saya akan menghitung laba bersih tunai, margin laba, dan rasio likuiditas secara otomatis!`;
@@ -237,13 +234,21 @@ export default function AiAsisten() {
       return `**Analisis Kesehatan Arus Kas (Cash Flow Health):**\n\n- **Pemasukan Kas (Lunas):** ${formatRupiah(financialSummary.totalIncomePaid)}\n- **Total Pengeluaran Real:** ${formatRupiah(financialSummary.totalExpenses)}\n- **Net Cash Flow (Laba Bersih Tunai):** **${financialSummary.netFlow >= 0 ? '+' : ''}${formatRupiah(financialSummary.netFlow)}** (${statusFlow})\n\n**Rasio Likuiditas:** Saldo Kas saat ini **${formatRupiah(financialSummary.totalCash)}** berbanding utang supplier **${formatRupiah(financialSummary.totalUtang)}**.\n\n*Kesimpulan AI: ${financialSummary.totalCash >= financialSummary.totalUtang ? 'Kondisi likuiditas aman untuk memenuhi seluruh kewajiban lancar.' : 'Perlu percepatan penagihan piutang pelanggan untuk menutup kewajiban yang akan datang.'}*`;
     }
 
-    // 11. Inventori / Gudang
     if (q.includes('stok') || q.includes('inventori') || q.includes('gudang') || q.includes('produk') || q.includes('barang')) {
       return `**Status Gudang & Inventori Asia Plastik:**\n\n- Total Produk Terdaftar: **${financialSummary.productsCount} Item**\n- Mitra Vendor Aktif: **${financialSummary.vendorsCount} Pemasok**\n\n*Anda dapat mengelola stok biji plastik HDPE/PP dan proses work order produksi di modul **Inventori & Gudang**.*`;
     }
 
-    // 12. Default Respon Ramah & Cerdas
-    return `Saya memahami Anda menanyakan perihal *"${query}"*.\n\nSebagai AI Asisten Finansial terintegrasi, saya siap membantu Anda menganalisis seluruh pembukuan Asia Plastik.\n\n**Data Ringkas Saat Ini:**\n- 💰 **Kas & Bank:** ${formatRupiah(financialSummary.totalCash)}\n- 📈 **Penjualan Lunas:** ${formatRupiah(financialSummary.totalIncomePaid)}\n- ⏳ **Piutang Berjalan:** ${formatRupiah(financialSummary.totalPiutang)}\n- 📋 **Utang Supplier:** ${formatRupiah(financialSummary.totalUtang)}\n\n💡 *Anda bisa mencoba mengklik salah satu tombol cepat di atas (seperti **Arus Kas & Laba**, **Piutang Belum Lunas**, atau **Cek Saldo Bank**). Jika Anda ingin berdiskusi bebas atau tanya jawab strategis kompleks layaknya ChatGPT, Anda juga bisa memasukkan Google Gemini API Key di tombol pojok kanan atas!*`;
+    const greetingWords = ['halo', 'hai', 'hi', 'hey', 'helo', 'hello', 'pagi', 'siang', 'sore', 'malam', 'assalamu', 'tes', 'test', 'ping', 'apa kabar'];
+    if (greetingWords.some((w) => hasWholeWord(q, w))) {
+      return `Halo ${currentUserName}! 👋 Ada yang bisa saya bantu terkait pembukuan atau operasional Asia Plastik hari ini?`;
+    }
+
+    const thanksWords = ['makasih', 'terima kasih', 'thanks', 'thx', 'oke', 'ok', 'sip', 'siap', 'mantap', 'bagus', 'keren', 'baiklah'];
+    if (thanksWords.some((w) => hasWholeWord(q, w))) {
+      return `Sama-sama, ${currentUserName}! 😊 Jika ada data transaksi lain yang ingin ditanyakan, langsung beri tahu saja ya.`;
+    }
+
+    return `Saya memahami Anda menanyakan perihal *"${query}"*.\n\n**Ringkasan Data Saat Ini:**\n- 💰 **Kas & Bank:** ${formatRupiah(financialSummary.totalCash)}\n- 📈 **Penjualan Lunas:** ${formatRupiah(financialSummary.totalIncomePaid)}\n- ⏳ **Piutang Berjalan:** ${formatRupiah(financialSummary.totalPiutang)}\n- 📋 **Utang Supplier:** ${formatRupiah(financialSummary.totalUtang)}\n\n💡 *Untuk diskusi bebas di luar data di atas, hubungkan Google Gemini API Key lewat tombol di pojok kanan atas.*`;
   };
 
   // Google Gemini API Caller (Multi-Turn Generative AI)
@@ -266,29 +271,50 @@ Aturan Penting Gaya Bicara & Respon:
 4. Gunakan data finansial di atas jika relevan dalam format Rupiah (contoh: Rp 15.000.000). Jika data masih Rp 0, jelaskan secara santai bahwa transaksi belum mulai diinput.
 5. Hanya berikan rincian panjang atau poin-poin jika memang diminta secara spesifik oleh pengguna.`;
 
-    // Multi-turn history
-    const pastTurns = messages.slice(-6).map(m => ({
-      role: m.role === 'assistant' ? 'model' : 'user',
-      parts: [{ text: m.text }]
-    }));
+    const rawHistory = messages
+      .filter((m) => m.id !== 'msg-0' && m.id !== 'msg-reset' && m.text?.trim())
+      .slice(-6)
+      .map((m) => ({
+        role: m.role === 'assistant' ? 'model' : 'user',
+        parts: [{ text: m.text }]
+      }));
 
-    const contents = [
-      ...pastTurns,
-      {
+    while (rawHistory.length > 0 && rawHistory[0].role !== 'user') {
+      rawHistory.shift();
+    }
+
+    const contents = [];
+    for (const turn of rawHistory) {
+      const prev = contents[contents.length - 1];
+      if (prev && prev.role === turn.role) {
+        prev.parts[0].text += `\n\n${turn.parts[0].text}`;
+      } else {
+        contents.push(turn);
+      }
+    }
+
+    const lastTurn = contents[contents.length - 1];
+    if (lastTurn && lastTurn.role === 'user') {
+      lastTurn.parts[0].text += `\n\n${userPrompt}`;
+    } else {
+      contents.push({
         role: 'user',
         parts: [{ text: userPrompt }]
-      }
-    ];
+      });
+    }
 
-    const models = ['gemini-3.5-flash-lite', 'gemini-3.5-flash'];
+    const orderedModels = [
+      ...GEMINI_MODELS.filter((m) => m.id === activeModelId),
+      ...GEMINI_MODELS.filter((m) => m.id !== activeModelId)
+    ];
     let lastError = null;
 
-    for (const modelName of models) {
+    for (const model of orderedModels) {
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 6000);
       try {
         const response = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${cleanKey}`,
+          `https://generativelanguage.googleapis.com/v1beta/models/${model.id}:generateContent?key=${cleanKey}`,
           {
             signal: controller.signal,
             method: 'POST',
@@ -310,7 +336,13 @@ Aturan Penting Gaya Bicara & Respon:
         if (response.ok) {
           const data = await response.json();
           const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-          if (text) return text;
+          if (text) {
+            if (model.id !== activeModelId) {
+              setActiveModelId(model.id);
+              localStorage.setItem('asia_plastic_gemini_model', model.id);
+            }
+            return text;
+          }
         } else {
           const errData = await response.json().catch(() => ({}));
           lastError = errData?.error?.message || response.statusText;
@@ -388,6 +420,7 @@ Aturan Penting Gaya Bicara & Respon:
     if (!clean) {
       setApiKey('');
       localStorage.removeItem('asia_plastic_gemini_key');
+      localStorage.removeItem('asia_plastic_gemini_model');
       setIsSettingsOpen(false);
       setTestKeyError('');
       notify('API Key dihapus. Beralih ke AI Finansial bawaan.');
@@ -396,25 +429,46 @@ Aturan Penting Gaya Bicara & Respon:
 
     setIsTestingKey(true);
     setTestKeyError('');
-    try {
-      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${clean}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: 'ping' }] }] })
-      });
-      if (!res.ok) {
+    let matchedModel = null;
+    let lastErr = '';
+
+    for (const model of GEMINI_MODELS) {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 6000);
+      try {
+        const res = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${model.id}:generateContent?key=${clean}`,
+          {
+            signal: controller.signal,
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: 'ping' }] }] })
+          }
+        );
+        clearTimeout(timeoutId);
+        if (res.ok) {
+          matchedModel = model;
+          break;
+        }
         const err = await res.json().catch(() => ({}));
-        throw new Error(err?.error?.message || `Kode respon Google: ${res.statusText}`);
+        lastErr = err?.error?.message || `Kode respon Google: ${res.statusText}`;
+      } catch (err) {
+        clearTimeout(timeoutId);
+        lastErr = err.name === 'AbortError' ? 'Waktu verifikasi habis (timeout)' : err.message;
       }
-      setApiKey(clean);
-      localStorage.setItem('asia_plastic_gemini_key', clean);
-      setIsSettingsOpen(false);
-      notify('Gemini API Key valid & aktif! Mode Generatif interaktif siap digunakan.');
-    } catch (err) {
-      setTestKeyError(`Koneksi key gagal: ${err.message}. Pastikan key dibuat melalui Google AI Studio (aistudio.google.com/app/apikey).`);
-    } finally {
-      setIsTestingKey(false);
     }
+
+    if (matchedModel) {
+      setApiKey(clean);
+      setActiveModelId(matchedModel.id);
+      localStorage.setItem('asia_plastic_gemini_key', clean);
+      localStorage.setItem('asia_plastic_gemini_model', matchedModel.id);
+      setIsSettingsOpen(false);
+      notify(`API Key valid! Terhubung ke ${matchedModel.label}.`);
+    } else {
+      setTestKeyError(`Koneksi key gagal: ${lastErr}. Pastikan key dibuat melalui Google AI Studio (aistudio.google.com/app/apikey).`);
+    }
+    setIsTestingKey(false);
   };
 
   // Quick prompt chips
@@ -438,7 +492,7 @@ Aturan Penting Gaya Bicara & Respon:
               apiKey ? 'bg-indigo-50 text-indigo-700 border border-indigo-200' : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
             }`}>
               <Sparkles className="h-3 w-3" />
-              <span>{apiKey ? 'Gemini 3.5 Flash-Lite (Super Cepat)' : 'AI Finansial Aktif'}</span>
+              <span>{apiKey ? `${activeModelLabel} Aktif` : 'AI Finansial Aktif'}</span>
             </span>
           </div>
           <p className="mt-1 text-xs text-slate-500">
@@ -449,7 +503,11 @@ Aturan Penting Gaya Bicara & Respon:
         <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={() => setIsSettingsOpen(true)}
+            onClick={() => {
+              setTempApiKey(apiKey);
+              setTestKeyError('');
+              setIsSettingsOpen(true);
+            }}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors shadow-2xs cursor-pointer"
           >
             <Key className="h-3.5 w-3.5 text-blue-600" />
@@ -467,7 +525,6 @@ Aturan Penting Gaya Bicara & Respon:
         </div>
       </div>
 
-      {/* Banner Rekomendasi Mode AI Interaktif */}
       {!apiKey && (
         <div className="p-3.5 rounded-2xl bg-gradient-to-r from-blue-50 via-indigo-50 to-sky-50 border border-blue-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs">
           <div className="flex items-center gap-3">
@@ -476,7 +533,7 @@ Aturan Penting Gaya Bicara & Respon:
             </div>
             <div>
               <p className="text-xs font-bold text-slate-800">
-                Aktifkan AI Generatif Interaktif (Google Gemini 1.5 / 2.0 Flash)
+                Aktifkan AI Generatif Interaktif (Google Gemini Flash)
               </p>
               <p className="text-[11px] text-slate-500">
                 Hubungkan API Key gratis dari Google AI Studio untuk percakapan bebas tanpa batas, analisis strategi, dan draf surat resmi.
@@ -485,7 +542,11 @@ Aturan Penting Gaya Bicara & Respon:
           </div>
           <button
             type="button"
-            onClick={() => setIsSettingsOpen(true)}
+            onClick={() => {
+              setTempApiKey(apiKey);
+              setTestKeyError('');
+              setIsSettingsOpen(true);
+            }}
             className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 transition-colors shadow-2xs shrink-0 cursor-pointer"
           >
             <Key className="h-3.5 w-3.5" />
