@@ -239,34 +239,12 @@ export function AuthProvider({ children }) {
             active: true
           };
         } else {
-          const allUsersSnap = await get(ref(rtdb, 'authorized_users'));
-          const allUsersVal = allUsersSnap.exists() ? allUsersSnap.val() : null;
-          const hasAnyUser =
-            allUsersVal &&
-            typeof allUsersVal === 'object' &&
-            Object.values(allUsersVal).some(
-              (u) => u && typeof u === 'object' && typeof u.email === 'string' && u.email.trim().length > 0
-            );
-
-          if (!hasAnyUser) {
-            record = {
-              email: cleanEmail,
-              name: fallbackName,
-              role: 'Owner',
-              active: true,
-              photoURL: fbUser.photoURL || null,
-              uid: fbUser.uid,
-              addedAt: new Date().toISOString()
-            };
-            await set(ref(rtdb, `authorized_users/${sanitizedKey}`), record).catch(() => {});
-          } else {
-            await signOut(auth).catch(() => {});
-            setUser(null);
-            return {
-              ok: false,
-              error: `Akses ditolak: Akun ${fbUser.email} belum terdaftar di daftar otorisasi. Hubungi Owner atau Administrator untuk menambahkan akun Anda.`
-            };
-          }
+          await signOut(auth).catch(() => {});
+          setUser(null);
+          return {
+            ok: false,
+            error: `Akses ditolak: Akun ${fbUser.email} belum terdaftar di daftar otorisasi. Hubungi Owner atau Administrator untuk menambahkan akun Anda.`
+          };
         }
       }
 
