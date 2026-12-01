@@ -35,7 +35,7 @@ export default function LoginModal() {
     setSuccessMsg(null);
     const res = await signInWithGoogle(rememberMe);
     if (!res.ok) {
-      setErrorMsg(res.error || loginError || 'Gagal masuk dengan Google.');
+      setErrorMsg(res.error || 'Gagal masuk dengan Google.');
     }
   };
 

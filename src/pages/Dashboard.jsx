@@ -268,13 +268,15 @@ export default function Dashboard() {
 
   const totalOmsetIDR = incomeLunasIDR + incomeBelumLunasIDR;
 
+  const paidPurchaseDocs = useMemo(() => {
+    return (purchaseDocs || []).filter(p => p.status === 'Lunas' || p.status === 'Paid');
+  }, [purchaseDocs]);
+
   const totalExpensesIDR = useMemo(() => {
     const fromExpenses = (expenses || []).reduce((sum, exp) => sum + (Number(exp.amount || exp.total) || 0), 0);
-    const fromPurchases = (purchaseDocs || [])
-      .filter(p => p.status === 'Lunas' || p.status === 'Paid')
-      .reduce((sum, p) => sum + (Number(p.totalAmount || p.amount || p.total) || 0), 0);
+    const fromPurchases = paidPurchaseDocs.reduce((sum, p) => sum + (Number(p.totalAmount || p.amount || p.total) || 0), 0);
     return fromExpenses + fromPurchases;
-  }, [expenses, purchaseDocs]);
+  }, [expenses, paidPurchaseDocs]);
 
   const netFlowIDR = incomeLunasIDR - totalExpensesIDR;
   const marginLabaPct = totalOmsetIDR > 0 ? ((netFlowIDR / totalOmsetIDR) * 100).toFixed(1) : '0';
@@ -282,7 +284,7 @@ export default function Dashboard() {
   const pctBelumLunas = totalOmsetIDR > 0 ? (100 - pctLunas) : 0;
   const fakturLunasCount = incomeLunasDocs.length;
   const fakturBerjalanCount = incomeBelumLunasDocs.length;
-  const expensesCount = (expenses || []).length + (purchaseDocs || []).length;
+  const expensesCount = (expenses || []).length + paidPurchaseDocs.length;
 
   // Conversion rate helper
   const convertAmount = (valIDR) => {
@@ -342,7 +344,7 @@ export default function Dashboard() {
       }
     });
 
-    (purchaseDocs || []).forEach(p => {
+    paidPurchaseDocs.forEach(p => {
       const d = p.date ? new Date(p.date) : null;
       if (d && !isNaN(d.getTime())) {
         const mIdx = d.getMonth();
@@ -354,7 +356,7 @@ export default function Dashboard() {
     });
 
     return map;
-  }, [salesDocs, expenses, purchaseDocs]);
+  }, [salesDocs, expenses, paidPurchaseDocs]);
 
   const filteredMonthly = useMemo(() => {
     return monthlyFlowData.slice(rangeStart, rangeEnd + 1);
@@ -1498,42 +1500,52 @@ export default function Dashboard() {
                     {/* WIDGET CONTENT RENDERING */}
                     <div className="py-2">
                       {/* Widget 1: Line Chart (Sales & Margin) */}
-                      {w.variable === 'sales' && (
-                        <div>
-                          {salesDocs && salesDocs.length > 0 ? (
-                            <div>
-                              <div className="relative h-32 w-full pt-1">
-                                <svg viewBox="0 0 500 110" className="w-full h-full" preserveAspectRatio="none">
-                                  <defs>
-                                    <linearGradient id="widgetSalesGrad" x1="0" y1="0" x2="0" y2="1">
-                                      <stop offset="0%" stopColor="#2563EB" stopOpacity="0.25" />
-                                      <stop offset="100%" stopColor="#2563EB" stopOpacity="0.0" />
-                                    </linearGradient>
-                                  </defs>
-                                  <path
-                                    d="M 30,68 C 70,40 90,40 118,40 C 150,40 175,65 206,65 C 240,65 265,46 294,46 C 330,46 355,26 382,26 C 420,26 445,42 470,42 L 470,105 L 30,105 Z"
-                                    fill="url(#widgetSalesGrad)"
-                                  />
-                                  <path
-                                    d="M 30,68 C 70,40 90,40 118,40 C 150,40 175,65 206,65 C 240,65 265,46 294,46 C 330,46 355,26 382,26 C 420,26 445,42 470,42"
-                                    fill="none"
-                                    stroke="#2563EB"
-                                    strokeWidth="2.5"
-                                  />
-                                </svg>
+                      {w.variable === 'sales' && (() => {
+                        const salesPoints = monthlyFlowData.map((m) => m.income || 0);
+                        const maxSales = Math.max(...salesPoints, 1);
+                        const coords = salesPoints.map((val, idx) => {
+                          const x = 30 + (idx / Math.max(salesPoints.length - 1, 1)) * 440;
+                          const y = 96 - (val / maxSales) * 76;
+                          return { x: Number(x.toFixed(1)), y: Number(y.toFixed(1)) };
+                        });
+                        const linePath = coords.map((pt, i) => `${i === 0 ? 'M' : 'L'} ${pt.x},${pt.y}`).join(' ');
+                        const areaPath = `${linePath} L 470,105 L 30,105 Z`;
+                        return (
+                          <div>
+                            {salesDocs && salesDocs.length > 0 ? (
+                              <div>
+                                <div className="relative h-32 w-full pt-1">
+                                  <svg viewBox="0 0 500 110" className="w-full h-full" preserveAspectRatio="none">
+                                    <defs>
+                                      <linearGradient id="widgetSalesGrad" x1="0" y1="0" x2="0" y2="1">
+                                        <stop offset="0%" stopColor="#2563EB" stopOpacity="0.25" />
+                                        <stop offset="100%" stopColor="#2563EB" stopOpacity="0.0" />
+                                      </linearGradient>
+                                    </defs>
+                                    <path d={areaPath} fill="url(#widgetSalesGrad)" />
+                                    <path
+                                      d={linePath}
+                                      fill="none"
+                                      stroke="#2563EB"
+                                      strokeWidth="2.5"
+                                      strokeLinejoin="round"
+                                      strokeLinecap="round"
+                                    />
+                                  </svg>
+                                </div>
+                                <div className="flex justify-between items-center text-[10px] text-slate-500 mt-2 px-1 font-semibold border-t border-slate-50 pt-2">
+                                  <span>Omset: {dispTotalOmset}</span>
+                                  <span className="text-blue-600 font-bold">Laba: {dispNetFlow}</span>
+                                </div>
                               </div>
-                              <div className="flex justify-between items-center text-[10px] text-slate-500 mt-2 px-1 font-semibold border-t border-slate-50 pt-2">
-                                <span>Omset: {dispTotalOmset}</span>
-                                <span className="text-blue-600 font-bold">Laba: {dispNetFlow}</span>
+                            ) : (
+                              <div className="py-8 text-center text-xs text-slate-400 font-medium">
+                                Belum ada transaksi penjualan yang dicatat.
                               </div>
-                            </div>
-                          ) : (
-                            <div className="py-8 text-center text-xs text-slate-400 font-medium">
-                              Belum ada transaksi penjualan yang dicatat.
-                            </div>
-                          )}
-                        </div>
-                      )}
+                            )}
+                          </div>
+                        );
+                      })()}
 
                       {/* Widget 2: Donut Chart (Beban Operasional) */}
                       {w.variable === 'expenses' && (
@@ -1573,26 +1585,44 @@ export default function Dashboard() {
                       )}
 
                       {/* Widget 3: Horizontal Bars (Aging AR) */}
-                      {w.variable === 'aging_ar' && (
-                        <div className="space-y-3 pt-1">
-                          {[
-                            { label: '0 – 30 Hari (Lancar)', amount: dispIncomeBelumLunas, pct: incomeBelumLunasIDR > 0 ? 100 : 0, barColor: 'bg-blue-600' },
-                            { label: '31 – 60 Hari (Perhatian)', amount: formatVal(0, selectedCurrency), pct: 0, barColor: 'bg-amber-400' },
-                            { label: '61 – 90 Hari (Peringatan)', amount: formatVal(0, selectedCurrency), pct: 0, barColor: 'bg-rose-400' },
-                            { label: '> 90 Hari (Kritis)', amount: formatVal(0, selectedCurrency), pct: 0, barColor: 'bg-rose-600' }
-                          ].map((item, i) => (
-                            <div key={i} className="space-y-1">
-                              <div className="flex items-center justify-between text-xs">
-                                <span className="text-slate-700 font-medium">{item.label}</span>
-                                <span className="font-bold text-slate-900">{item.amount} ({item.pct}%)</span>
+                      {w.variable === 'aging_ar' && (() => {
+                        const nowMs = Date.now();
+                        const buckets = { b30: 0, b60: 0, b90: 0, b90p: 0 };
+                        incomeBelumLunasDocs.forEach((doc) => {
+                          const amt = Number(doc.totalAmount || doc.amount || doc.total) || 0;
+                          const refDate = doc.dueDate || doc.date;
+                          const parsed = refDate ? new Date(refDate) : null;
+                          const ageDays = parsed && !isNaN(parsed.getTime())
+                            ? Math.max(0, Math.floor((nowMs - parsed.getTime()) / (1000 * 60 * 60 * 24)))
+                            : 0;
+                          if (ageDays <= 30) buckets.b30 += amt;
+                          else if (ageDays <= 60) buckets.b60 += amt;
+                          else if (ageDays <= 90) buckets.b90 += amt;
+                          else buckets.b90p += amt;
+                        });
+                        const calcPct = (val) => (incomeBelumLunasIDR > 0 ? Math.round((val / incomeBelumLunasIDR) * 100) : 0);
+                        const agingRows = [
+                          { label: '0 – 30 Hari (Lancar)', amount: formatVal(convertAmount(buckets.b30), selectedCurrency), pct: calcPct(buckets.b30), barColor: 'bg-blue-600' },
+                          { label: '31 – 60 Hari (Perhatian)', amount: formatVal(convertAmount(buckets.b60), selectedCurrency), pct: calcPct(buckets.b60), barColor: 'bg-amber-400' },
+                          { label: '61 – 90 Hari (Peringatan)', amount: formatVal(convertAmount(buckets.b90), selectedCurrency), pct: calcPct(buckets.b90), barColor: 'bg-rose-400' },
+                          { label: '> 90 Hari (Kritis)', amount: formatVal(convertAmount(buckets.b90p), selectedCurrency), pct: calcPct(buckets.b90p), barColor: 'bg-rose-600' }
+                        ];
+                        return (
+                          <div className="space-y-3 pt-1">
+                            {agingRows.map((item, i) => (
+                              <div key={i} className="space-y-1">
+                                <div className="flex items-center justify-between text-xs">
+                                  <span className="text-slate-700 font-medium">{item.label}</span>
+                                  <span className="font-bold text-slate-900">{item.amount} ({item.pct}%)</span>
+                                </div>
+                                <div className="h-2 w-full bg-slate-100 rounded-full overflow-hidden">
+                                  <div style={{ width: `${item.pct}%` }} className={`h-full ${item.barColor} rounded-full`} />
+                                </div>
                               </div>
-                              <div className="h-2 w-full bg-slate-100 rounded-full overflow-hidden">
-                                <div style={{ width: `${item.pct}%` }} className={`h-full ${item.barColor} rounded-full`} />
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                      )}
+                            ))}
+                          </div>
+                        );
+                      })()}
 
                       {/* Widget 4: Plafon Anggaran vs Realisasi */}
                       {w.variable === 'budget' && (
@@ -1626,17 +1656,25 @@ export default function Dashboard() {
 
                       {/* Widget 5: Output Produksi KPI */}
                       {w.variable === 'production' && (() => {
-                        const totalUnits = (workOrders || []).reduce((sum, wo) => sum + (Number(wo.targetQty || wo.qty) || 0), 0);
+                        const targetUnits = (workOrders || []).reduce((sum, wo) => sum + (Number(wo.targetQty || wo.qty) || 0), 0);
+                        const completedUnits = (workOrders || []).reduce((sum, wo) => {
+                          if (wo.producedQty !== undefined || wo.actualQty !== undefined || wo.completedQty !== undefined) {
+                            return sum + (Number(wo.producedQty ?? wo.actualQty ?? wo.completedQty) || 0);
+                          }
+                          const isDone = wo.status === 'Selesai' || wo.status === 'Completed';
+                          return sum + (isDone ? (Number(wo.targetQty || wo.qty) || 0) : 0);
+                        }, 0);
+                        const targetPct = targetUnits > 0 ? Math.min(100, Math.round((completedUnits / targetUnits) * 100)) : 0;
                         const activeWo = (workOrders || []).filter(wo => wo.status === 'Berjalan' || wo.status === 'In Progress').length;
                         const doneWo = (workOrders || []).filter(wo => wo.status === 'Selesai' || wo.status === 'Completed').length;
                         return (
                           <div className="flex items-center justify-between py-2">
                             <div>
                               <div className="num text-3xl font-black text-slate-900 tracking-tight">
-                                {totalUnits.toLocaleString('id-ID')} Unit
+                                {completedUnits.toLocaleString('id-ID')} Unit
                               </div>
                               <div className="mt-1 text-xs text-slate-400">
-                                Total output produksi dari {activeWo} Work Order aktif
+                                Total output produksi dari {activeWo} Work Order aktif (Target: {targetUnits.toLocaleString('id-ID')} Unit)
                               </div>
                               <div className="mt-3 flex items-center gap-3 text-xs font-semibold text-slate-600">
                                 <span>Work Orders: <strong className="text-blue-600">{activeWo} Aktif</strong> / {doneWo} Selesai</span>
@@ -1645,7 +1683,7 @@ export default function Dashboard() {
 
                             <div className="text-right">
                               <span className="inline-block px-3 py-1 rounded-full text-xs font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
-                                Target {totalUnits > 0 ? '100%' : '0%'}
+                                Target {targetPct}%
                               </span>
                             </div>
                           </div>
@@ -1755,7 +1793,26 @@ export default function Dashboard() {
             <form
               onSubmit={(e) => {
                 e.preventDefault();
+                const amount = Number(transferAmount) || 0;
+                if (!transferFrom || !transferTo || transferFrom === transferTo) {
+                  notify('Pilih rekening sumber dan tujuan yang berbeda.', 'error');
+                  return;
+                }
+                if (amount <= 0) {
+                  notify('Masukkan nominal transfer yang valid.', 'error');
+                  return;
+                }
+                setBankAccounts((prev) =>
+                  (prev || []).map((acc) => {
+                    if (acc.id === transferFrom) return { ...acc, balance: (Number(acc.balance) || 0) - amount };
+                    if (acc.id === transferTo) return { ...acc, balance: (Number(acc.balance) || 0) + amount };
+                    return acc;
+                  })
+                );
                 setTransferOpen(false);
+                setTransferFrom('');
+                setTransferTo('');
+                setTransferAmount('');
                 notify('Transfer dana antar rekening berhasil diproses.');
               }}
               className="mt-4 space-y-3.5"
@@ -1769,10 +1826,12 @@ export default function Dashboard() {
                     onChange={(e) => setTransferFrom(e.target.value)}
                     className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
                   >
-                    <option value="">Pilih Sumber</option>
-                    <option value="bca">Bank BCA (Rp 250.000.000)</option>
-                    <option value="mandiri">Bank Mandiri (Rp 50.000.000)</option>
-                    <option value="kas">Kas Besar (Rp 25.000.000)</option>
+                    <option value="">{bankAccounts?.length ? 'Pilih Sumber' : 'Belum ada rekening'}</option>
+                    {(bankAccounts || []).map((acc) => (
+                      <option key={acc.id} value={acc.id}>
+                        {acc.name} ({formatVal(Number(acc.balance) || 0, 'IDR')})
+                      </option>
+                    ))}
                   </select>
                 </div>
                 <div>
@@ -1783,10 +1842,12 @@ export default function Dashboard() {
                     onChange={(e) => setTransferTo(e.target.value)}
                     className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
                   >
-                    <option value="">Pilih Tujuan</option>
-                    <option value="mandiri">Bank Mandiri (Rp 50.000.000)</option>
-                    <option value="kas">Kas Besar (Rp 25.000.000)</option>
-                    <option value="bca">Bank BCA (Rp 250.000.000)</option>
+                    <option value="">{bankAccounts?.length ? 'Pilih Tujuan' : 'Belum ada rekening'}</option>
+                    {(bankAccounts || []).map((acc) => (
+                      <option key={acc.id} value={acc.id}>
+                        {acc.name} ({formatVal(Number(acc.balance) || 0, 'IDR')})
+                      </option>
+                    ))}
                   </select>
                 </div>
               </div>
@@ -1840,7 +1901,7 @@ export default function Dashboard() {
                   severity: noteSeverity || 'Sedang',
                   type: noteType || 'Catatan Internal',
                   createdAt: new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' }),
-                  author: user?.displayName || 'Carlos Susanto',
+                  author: user?.displayName || user?.name || (user?.email ? user.email.split('@')[0] : 'Pengguna'),
                   completed: false
                 };
                 setPersonalNotes(prev => [...(prev || []), newNote]);

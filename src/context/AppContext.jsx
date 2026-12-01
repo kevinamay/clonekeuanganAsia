@@ -11,12 +11,17 @@ export const DEFAULT_FULFILLMENTS = [];
 export const DEFAULT_BANK_ACCOUNTS = [];
 export const DEFAULT_COA_ACCOUNTS = [];
 
+const PRESERVED_LOCAL_KEYS = new Set([
+  'asia_plastic_db_ver',
+  'asia_plastic_gemini_key',
+  'asia_plastic_gemini_model'
+]);
 const DB_VERSION = 'v3_scratch_clean';
 if (typeof window !== 'undefined') {
   try {
     if (localStorage.getItem('asia_plastic_db_ver') !== DB_VERSION) {
       Object.keys(localStorage).forEach((key) => {
-        if (key.startsWith('asia_plastic_')) {
+        if (key.startsWith('asia_plastic_') && !PRESERVED_LOCAL_KEYS.has(key)) {
           localStorage.removeItem(key);
         }
       });
