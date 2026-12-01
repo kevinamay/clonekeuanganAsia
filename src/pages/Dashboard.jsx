@@ -3,6 +3,11 @@ import { useAppContext } from '../context/AppContext';
 import { useAuth } from '../context/AuthContext';
 import { Link, useNavigate } from 'react-router-dom';
 import {
+  computeFinancialSummary,
+  computeMonthlyFlowData,
+  computeAgingBuckets
+} from '../utils/financeMetrics';
+import {
   TrendingUp,
   TrendingDown,
   Landmark,
@@ -246,45 +251,32 @@ export default function Dashboard() {
   };
 
   // Dynamic financial metrics derived strictly from user's manual data
-  const totalBalanceIDR = useMemo(() => {
-    return (bankAccounts || []).reduce((sum, acc) => sum + (Number(acc.balance) || 0), 0);
-  }, [bankAccounts]);
+  const financialMetrics = useMemo(
+    () =>
+      computeFinancialSummary({
+        bankAccounts,
+        salesDocs,
+        purchaseDocs,
+        expenses
+      }),
+    [bankAccounts, salesDocs, purchaseDocs, expenses]
+  );
 
-  const incomeLunasDocs = useMemo(() => {
-    return (salesDocs || []).filter(doc => doc.status === 'Lunas' || doc.status === 'Paid');
-  }, [salesDocs]);
-
-  const incomeBelumLunasDocs = useMemo(() => {
-    return (salesDocs || []).filter(doc => doc.status !== 'Lunas' && doc.status !== 'Paid');
-  }, [salesDocs]);
-
-  const incomeLunasIDR = useMemo(() => {
-    return incomeLunasDocs.reduce((sum, doc) => sum + (Number(doc.totalAmount || doc.amount || doc.total) || 0), 0);
-  }, [incomeLunasDocs]);
-
-  const incomeBelumLunasIDR = useMemo(() => {
-    return incomeBelumLunasDocs.reduce((sum, doc) => sum + (Number(doc.totalAmount || doc.amount || doc.total) || 0), 0);
-  }, [incomeBelumLunasDocs]);
-
-  const totalOmsetIDR = incomeLunasIDR + incomeBelumLunasIDR;
-
-  const paidPurchaseDocs = useMemo(() => {
-    return (purchaseDocs || []).filter(p => p.status === 'Lunas' || p.status === 'Paid');
-  }, [purchaseDocs]);
-
-  const totalExpensesIDR = useMemo(() => {
-    const fromExpenses = (expenses || []).reduce((sum, exp) => sum + (Number(exp.amount || exp.total) || 0), 0);
-    const fromPurchases = paidPurchaseDocs.reduce((sum, p) => sum + (Number(p.totalAmount || p.amount || p.total) || 0), 0);
-    return fromExpenses + fromPurchases;
-  }, [expenses, paidPurchaseDocs]);
-
-  const netFlowIDR = incomeLunasIDR - totalExpensesIDR;
-  const marginLabaPct = totalOmsetIDR > 0 ? ((netFlowIDR / totalOmsetIDR) * 100).toFixed(1) : '0';
-  const pctLunas = totalOmsetIDR > 0 ? Math.round((incomeLunasIDR / totalOmsetIDR) * 100) : 0;
-  const pctBelumLunas = totalOmsetIDR > 0 ? (100 - pctLunas) : 0;
+  const totalBalanceIDR = financialMetrics.totalCash;
+  const incomeLunasDocs = financialMetrics.incomeLunasDocs;
+  const incomeBelumLunasDocs = financialMetrics.incomeBelumLunasDocs;
+  const incomeLunasIDR = financialMetrics.totalIncomePaid;
+  const incomeBelumLunasIDR = financialMetrics.totalPiutang;
+  const totalOmsetIDR = financialMetrics.totalOmset;
+  const paidPurchaseDocs = financialMetrics.paidPurchaseDocs;
+  const totalExpensesIDR = financialMetrics.totalExpenses;
+  const netFlowIDR = financialMetrics.netFlow;
+  const marginLabaPct = financialMetrics.marginLabaPct;
+  const pctLunas = financialMetrics.pctLunas;
+  const pctBelumLunas = financialMetrics.pctBelumLunas;
   const fakturLunasCount = incomeLunasDocs.length;
   const fakturBerjalanCount = incomeBelumLunasDocs.length;
-  const expensesCount = (expenses || []).length + paidPurchaseDocs.length;
+  const expensesCount = financialMetrics.expensesCount;
 
   // Conversion rate helper
   const convertAmount = (valIDR) => {
@@ -312,51 +304,10 @@ export default function Dashboard() {
 
   const [hoveredMonthIndex, setHoveredMonthIndex] = useState(null);
 
-  // Balance Overview Data dynamically computed from real entered transactions
-  const monthlyFlowData = useMemo(() => {
-    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Des'];
-    const map = months.map(m => ({ month: m, income: 0, incomePaid: 0, incomeUnpaid: 0, outflow: 0 }));
-
-    (salesDocs || []).forEach(doc => {
-      const d = doc.date ? new Date(doc.date) : null;
-      if (d && !isNaN(d.getTime())) {
-        const mIdx = d.getMonth();
-        const amt = Number(doc.totalAmount || doc.amount || doc.total) || 0;
-        if (mIdx >= 0 && mIdx < 12) {
-          map[mIdx].income += amt;
-          if (doc.status === 'Lunas' || doc.status === 'Paid') {
-            map[mIdx].incomePaid += amt;
-          } else {
-            map[mIdx].incomeUnpaid += amt;
-          }
-        }
-      }
-    });
-
-    (expenses || []).forEach(exp => {
-      const d = exp.date ? new Date(exp.date) : null;
-      if (d && !isNaN(d.getTime())) {
-        const mIdx = d.getMonth();
-        const amt = Number(exp.amount || exp.total) || 0;
-        if (mIdx >= 0 && mIdx < 12) {
-          map[mIdx].outflow += amt;
-        }
-      }
-    });
-
-    paidPurchaseDocs.forEach(p => {
-      const d = p.date ? new Date(p.date) : null;
-      if (d && !isNaN(d.getTime())) {
-        const mIdx = d.getMonth();
-        const amt = Number(p.totalAmount || p.amount || p.total) || 0;
-        if (mIdx >= 0 && mIdx < 12) {
-          map[mIdx].outflow += amt;
-        }
-      }
-    });
-
-    return map;
-  }, [salesDocs, expenses, paidPurchaseDocs]);
+  const monthlyFlowData = useMemo(
+    () => computeMonthlyFlowData({ salesDocs, expenses, paidPurchaseDocs }),
+    [salesDocs, expenses, paidPurchaseDocs]
+  );
 
   const filteredMonthly = useMemo(() => {
     return monthlyFlowData.slice(rangeStart, rangeEnd + 1);
@@ -481,9 +432,8 @@ export default function Dashboard() {
           <button
             type="button"
             onClick={() => setActiveTab('ringkasan')}
-            className={`pb-2.5 transition-colors relative cursor-pointer ${
-              activeTab === 'ringkasan' ? 'text-blue-600 font-bold' : 'text-slate-500 hover:text-slate-800'
-            }`}
+            className={`pb-2.5 transition-colors relative cursor-pointer ${activeTab === 'ringkasan' ? 'text-blue-600 font-bold' : 'text-slate-500 hover:text-slate-800'
+              }`}
           >
             <span>Ringkasan</span>
             {activeTab === 'ringkasan' && (
@@ -579,9 +529,8 @@ export default function Dashboard() {
                               setCurrencyDropdownOpen(false);
                               notify(`Mata uang tampilan diubah ke ${c.code}`);
                             }}
-                            className={`w-full px-2.5 py-2 text-left flex items-center justify-between rounded-xl transition-colors ${
-                              selectedCurrency === c.code ? 'bg-blue-50 text-blue-700 font-bold' : 'hover:bg-slate-50 text-slate-700'
-                            }`}
+                            className={`w-full px-2.5 py-2 text-left flex items-center justify-between rounded-xl transition-colors ${selectedCurrency === c.code ? 'bg-blue-50 text-blue-700 font-bold' : 'hover:bg-slate-50 text-slate-700'
+                              }`}
                           >
                             <div className="flex items-center gap-2">
                               <span>{c.flag}</span>
@@ -763,11 +712,10 @@ export default function Dashboard() {
                     <div className="rounded-2xl border border-slate-100 bg-slate-50/80 p-3.5">
                       <div className="flex items-center justify-between gap-1.5">
                         <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                            latestNote.severity === 'Kritis' ? 'bg-rose-100 text-rose-700' :
+                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${latestNote.severity === 'Kritis' ? 'bg-rose-100 text-rose-700' :
                             latestNote.severity === 'Tinggi' ? 'bg-amber-100 text-amber-700' :
-                            'bg-blue-100 text-blue-700'
-                          }`}>
+                              'bg-blue-100 text-blue-700'
+                            }`}>
                             {latestNote.severity || 'Sedang'}
                           </span>
                           <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-slate-100 text-slate-600">
@@ -1253,9 +1201,8 @@ export default function Dashboard() {
                         type="button"
                         onMouseEnter={() => setHoveredMonthIndex(a)}
                         onMouseLeave={() => setHoveredMonthIndex(null)}
-                        className={`absolute -translate-x-1/2 text-[11px] transition-colors cursor-pointer select-none ${
-                          isHover || isPeak ? 'text-blue-600 font-bold' : 'text-slate-400 font-medium hover:text-slate-700'
-                        }`}
+                        className={`absolute -translate-x-1/2 text-[11px] transition-colors cursor-pointer select-none ${isHover || isPeak ? 'text-blue-600 font-bold' : 'text-slate-400 font-medium hover:text-slate-700'
+                          }`}
                         style={{ left: `${leftPct}%` }}
                       >
                         {e.month}
@@ -1287,11 +1234,10 @@ export default function Dashboard() {
                         key={p.label}
                         type="button"
                         onClick={() => { setRangeStart(p.s); setRangeEnd(p.e); }}
-                        className={`px-2 py-0.5 rounded-lg text-[10.5px] font-bold transition-all cursor-pointer ${
-                          active
-                            ? 'bg-blue-600 text-white shadow-2xs'
-                            : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                        }`}
+                        className={`px-2 py-0.5 rounded-lg text-[10.5px] font-bold transition-all cursor-pointer ${active
+                          ? 'bg-blue-600 text-white shadow-2xs'
+                          : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                          }`}
                         title={p.title}
                       >
                         {p.label}
@@ -1586,20 +1532,7 @@ export default function Dashboard() {
 
                       {/* Widget 3: Horizontal Bars (Aging AR) */}
                       {w.variable === 'aging_ar' && (() => {
-                        const nowMs = Date.now();
-                        const buckets = { b30: 0, b60: 0, b90: 0, b90p: 0 };
-                        incomeBelumLunasDocs.forEach((doc) => {
-                          const amt = Number(doc.totalAmount || doc.amount || doc.total) || 0;
-                          const refDate = doc.dueDate || doc.date;
-                          const parsed = refDate ? new Date(refDate) : null;
-                          const ageDays = parsed && !isNaN(parsed.getTime())
-                            ? Math.max(0, Math.floor((nowMs - parsed.getTime()) / (1000 * 60 * 60 * 24)))
-                            : 0;
-                          if (ageDays <= 30) buckets.b30 += amt;
-                          else if (ageDays <= 60) buckets.b60 += amt;
-                          else if (ageDays <= 90) buckets.b90 += amt;
-                          else buckets.b90p += amt;
-                        });
+                        const buckets = computeAgingBuckets(incomeBelumLunasDocs);
                         const calcPct = (val) => (incomeBelumLunasIDR > 0 ? Math.round((val / incomeBelumLunasIDR) * 100) : 0);
                         const agingRows = [
                           { label: '0 – 30 Hari (Lancar)', amount: formatVal(convertAmount(buckets.b30), selectedCurrency), pct: calcPct(buckets.b30), barColor: 'bg-blue-600' },

@@ -25,6 +25,30 @@ const DEFAULT_USER = {
   notes: 'Owner & Direktur Utama Asia Plastik. Hak otorisasi penuh.'
 };
 
+const EMAIL_AUTH_ERROR_MAP = {
+  'auth/invalid-credential': 'Email atau kata sandi yang Anda masukkan salah.',
+  'auth/wrong-password': 'Email atau kata sandi yang Anda masukkan salah.',
+  'auth/user-not-found': 'Akun dengan email ini belum terdaftar di Firebase.',
+  'auth/invalid-email': 'Format alamat email tidak valid.',
+  'auth/too-many-requests': 'Terlalu banyak percobaan gagal. Silakan tunggu beberapa saat atau gunakan Google Sign-In.'
+};
+
+const getGoogleAuthErrorMessage = (err) => {
+  const code = err?.code || '';
+  const map = {
+    'auth/popup-closed-by-user': 'Jendela login Google ditutup sebelum selesai.',
+    'auth/unauthorized-domain': `Domain '${window.location.hostname}' belum terdaftar di Authorized Domains Firebase. Silakan login menggunakan email & kata sandi di atas.`,
+    'auth/operation-not-allowed': 'Provider Google belum diaktifkan di Firebase Console. Silakan login menggunakan email & kata sandi di atas.',
+    'auth/popup-blocked': 'Jendela popup diblokir oleh browser. Harap izinkan pop-up di browser Anda.'
+  };
+  return map[code] || err?.message || 'Gagal masuk dengan Google.';
+};
+
+const getEmailAuthErrorMessage = (err) => {
+  const code = err?.code || '';
+  return EMAIL_AUTH_ERROR_MAP[code] || err?.message || 'Gagal masuk. Silakan periksa kembali email dan kata sandi Anda.';
+};
+
 const AuthContext = createContext({
   user: null,
   authorizedRecord: null,
@@ -340,19 +364,7 @@ export function AuthProvider({ children }) {
       persistSession(authResult.user, rememberMe);
       return { ok: true };
     } catch (err) {
-      const code = err?.code || '';
-      let msg = 'Gagal masuk dengan Google.';
-      if (code === 'auth/popup-closed-by-user') {
-        msg = 'Jendela login Google ditutup sebelum selesai.';
-      } else if (code === 'auth/unauthorized-domain') {
-        msg = `Domain '${window.location.hostname}' belum terdaftar di Authorized Domains Firebase. Silakan login menggunakan email & kata sandi di atas.`;
-      } else if (code === 'auth/operation-not-allowed') {
-        msg = 'Provider Google belum diaktifkan di Firebase Console. Silakan login menggunakan email & kata sandi di atas.';
-      } else if (code === 'auth/popup-blocked') {
-        msg = 'Jendela popup diblokir oleh browser. Harap izinkan pop-up di browser Anda.';
-      } else {
-        msg = err?.message || 'Gagal masuk dengan Google.';
-      }
+      const msg = getGoogleAuthErrorMessage(err);
       setLoginError(msg);
       return { ok: false, error: msg };
     } finally {
@@ -387,19 +399,7 @@ export function AuthProvider({ children }) {
       setLoading(false);
       return { ok: true };
     } catch (fbErr) {
-      const code = fbErr?.code || '';
-      let msg = 'Gagal masuk. Silakan periksa kembali email dan kata sandi Anda.';
-      if (code === 'auth/invalid-credential' || code === 'auth/wrong-password') {
-        msg = 'Email atau kata sandi yang Anda masukkan salah.';
-      } else if (code === 'auth/user-not-found') {
-        msg = 'Akun dengan email ini belum terdaftar di Firebase.';
-      } else if (code === 'auth/invalid-email') {
-        msg = 'Format alamat email tidak valid.';
-      } else if (code === 'auth/too-many-requests') {
-        msg = 'Terlalu banyak percobaan gagal. Silakan tunggu beberapa saat atau gunakan Google Sign-In.';
-      } else if (fbErr?.message) {
-        msg = fbErr.message;
-      }
+      const msg = getEmailAuthErrorMessage(fbErr);
       setLoginError(msg);
       setLoading(false);
       return { ok: false, error: msg };
